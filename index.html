@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tasks Tracker</title>
+  <!-- Browser tab icon: the Lucide "list-checks" drawing, embedded so no extra file is needed -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234338ca' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 5h8'/%3E%3Cpath d='M13 12h8'/%3E%3Cpath d='M13 19h8'/%3E%3Cpath d='m3 17 2 2 4-4'/%3E%3Cpath d='m3 7 2 2 4-4'/%3E%3C/svg%3E">
+  <!-- Home Screen app settings -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Tasks">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0d12" media="(prefers-color-scheme: dark)">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="stylesheet" href="css/style.css?v=9">   <!-- bump ?v= when the stylesheet changes, so no browser keeps an old copy -->
+</head>
+<body>
+  <p id="startup-status">Opening database…</p>
+  <div id="update-bar" class="update-bar" hidden>
+    <span>A new version is ready.</span>
+    <button type="button" id="update-reload" class="primary">Reload</button>
+  </div>
+
+  <div id="app" hidden>
+    <!-- ===================== Month view (brief 6.2) ===================== -->
+    <section id="view-month" class="view" hidden>
+      <!-- month header and summary stay fixed at the top while the tasks scroll underneath -->
+      <div class="month-top">
+      <div class="month-nav">
+        <button type="button" id="m-prev" class="round-btn" aria-label="Previous month"></button>
+        <div class="mid">
+          <span id="m-kicker" class="kicker"></span>
+          <h1 id="m-title"></h1>
+          <button type="button" id="m-today" class="link-btn" hidden>Back to this month</button>
+        </div>
+        <button type="button" id="m-next" class="round-btn" aria-label="Next month"></button>
+      </div>
+
+      <div class="summary card">
+        <div id="m-summary" class="stats" role="status"></div>
+        <div class="bar" aria-hidden="true"><i id="m-bar"></i></div>
+      </div>
+      </div>
+
+      <div id="m-sections"></div>
+      <p id="m-none" class="hint strong" hidden></p>
+      <p class="hint">Tap a task to tick it done. Tap again to untick. Use ··· to delete.</p>
+    </section>
+
+    <!-- ===================== Planner (brief 6.1) ===================== -->
+    <section id="view-planner" class="view" hidden>
+      <div class="page-top">
+        <h1>Planner</h1>
+        <button type="button" id="p-add" class="primary small-btn">Add task</button>
+      </div>
+      <p id="p-empty" class="empty card" hidden>No tasks yet. Tap <b>Add task</b> to create your first one.</p>
+      <div id="p-list"></div>
+    </section>
+
+    <!-- ===================== Backup (as in the Workout Tracker) ===================== -->
+    <section id="view-backup" class="view" hidden>
+      <div class="page-top"><h1>Backup</h1></div>
+      <div id="b-status" class="card status-card">
+        <span id="b-status-icon" class="bubble"></span>
+        <div><b id="b-status-title"></b><span id="b-status-text"></span></div>
+      </div>
+      <button id="b-export" type="button" class="primary block"></button>
+      <button id="b-import" type="button" class="block plain"></button>
+      <button id="b-undo" type="button" class="block plain" hidden>Undo last import</button>
+      <!-- hidden file picker, opened by the Import button -->
+      <input id="b-file" type="file" accept=".sqlite,.db,application/x-sqlite3,application/octet-stream" hidden>
+      <p id="b-msg" role="status"></p>
+      <h2 class="sub">Your data</h2>
+      <ul id="b-summary" class="card kvlist"></ul>
+      <p class="hint left">Your data lives only on this phone. Export saves the whole database as one <b>.sqlite</b> file (on iPhone: Share, then Save to Files). Import replaces everything, and can be undone once.</p>
+      <p id="app-version" class="hint"></p>
+    </section>
+  </div>
+
+  <!-- Bottom tab bar -->
+  <nav class="tab-bar" aria-label="Screens">
+    <button type="button" data-view="month" data-icon="calendar-days">Month</button>
+    <button type="button" data-view="planner" data-icon="list-checks">Planner</button>
+    <button type="button" data-view="backup" data-icon="database-backup">Backup</button>
+  </nav>
+
+  <!-- Popup: actions for one occurrence -->
+  <div id="occ-sheet" class="sheet-overlay" hidden>
+    <div class="sheet" role="dialog" aria-labelledby="occ-title">
+      <div class="sheet-top"><span class="sheet-spacer"></span><b id="occ-title"></b><button type="button" class="link-btn sheet-cancel">Close</button></div>
+      <p id="occ-sub" class="hint"></p>
+      <button type="button" id="occ-toggle" class="primary block">Mark as done</button>
+      <button type="button" id="occ-delete-one" class="danger block">Delete this occurrence</button>
+      <button type="button" id="occ-delete-future" class="danger block">Delete this and all future occurrences</button>
+      <p id="occ-past-note" class="hint">Past occurrences cannot be deleted.</p>
+    </div>
+  </div>
+
+  <!-- Popup: add or edit a task -->
+  <div id="task-sheet" class="sheet-overlay" hidden>
+    <div class="sheet full" role="dialog" aria-labelledby="tf-title">
+      <div class="sheet-top"><button type="button" class="link-btn sheet-cancel">Cancel</button><b id="tf-title">New task</b><span class="sheet-spacer"></span></div>
+      <div id="tf-info" class="info-box" hidden></div>
+      <form id="tf-form" novalidate>
+        <label for="tf-name">Name</label>
+        <input type="text" id="tf-name" maxlength="80" autocomplete="off" placeholder="e.g. Pay rent">
+
+        <label>How often</label>
+        <div id="tf-kind" class="segmented">
+          <button type="button" data-kind="once">Once</button>
+          <button type="button" data-kind="weekly">Weekly</button>
+          <button type="button" data-kind="monthly">Monthly</button>
+          <button type="button" data-kind="yearly">Yearly</button>
+        </div>
+
+        <div data-for="once">
+          <label for="tf-due">Due date</label>
+          <input type="date" id="tf-due">
+        </div>
+
+        <div data-for="weekly">
+          <label>Weekday</label>
+          <div id="tf-weekday" class="segmented days"></div>
+        </div>
+
+        <div data-for="yearly">
+          <label for="tf-month">Month</label>
+          <select id="tf-month"></select>
+        </div>
+        <div data-for="monthly yearly">
+          <label>Day of month</label>
+          <div id="tf-day" class="pick-grid days31" role="group" aria-label="Day of month"></div>
+        </div>
+
+        <div data-for="weekly monthly yearly" class="row-2">
+          <div>
+            <label for="tf-start">Start</label>
+            <input type="date" id="tf-start">
+          </div>
+          <div>
+            <label for="tf-horizon">Horizon (last date)</label>
+            <input type="date" id="tf-horizon">
+          </div>
+        </div>
+        <p data-for="weekly monthly yearly" id="tf-horizon-hint" class="hint left strong"></p>
+
+        <p id="tf-msg" role="status"></p>
+        <button type="submit" class="primary block">Save</button>
+        <button type="button" id="tf-archive" class="danger soft block">Archive task</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="vendor/sql.js/sql-wasm.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
